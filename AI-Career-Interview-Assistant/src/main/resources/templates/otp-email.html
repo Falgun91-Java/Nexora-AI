@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="color-scheme" content="dark light">
+    <meta name="supported-color-schemes" content="dark light">
+    <title>Your Nexora AI verification code</title>
+    <!--[if mso]>
+    <noscript>
+        <xml>
+            <o:OfficeDocumentSettings>
+                <o:PixelsPerInch>96</o:PixelsPerInch>
+            </o:OfficeDocumentSettings>
+        </xml>
+    </noscript>
+    <style>
+        table {border-collapse: collapse;}
+        td, th, div, p, a, h1, h2, h3 {font-family: Arial, Helvetica, sans-serif;}
+    </style>
+    <![endif]-->
+    <style>
+        /* Client resets */
+        body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+        table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+        img { -ms-interpolation-mode: bicubic; border: 0; height: auto; line-height: 100%; outline: none; text-decoration: none; }
+        body { margin: 0; padding: 0; width: 100% !important; height: 100% !important; }
+        table { border-spacing: 0 !important; }
+
+        /* Fonts */
+        body, td, div, p, a, span {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* Layout base */
+        .bg-body { background-color: #0a0a0f; }
+        .card { background-color: #131318; border: 1px solid #24242e; border-radius: 16px; }
+        .otp-shell {
+            /* Static fallback: clients that ignore @media screen / @keyframes below
+               (Outlook desktop, many older webmail clients) still get this tasteful
+               brand-purple gradient border at rest — nothing here depends on
+               animation support to look finished. */
+            background: linear-gradient(120deg, #7C3AED 0%, #3B82F6 25%, #22D3EE 50%, #EC4899 75%, #7C3AED 100%);
+            background-size: 300% 300%;
+            background-position: 30% 50%;
+            border-radius: 20px;
+            padding: 2px;
+        }
+        .otp-inner {
+            background-color: #0d0d13;
+            border-radius: 18px;
+        }
+        .otp-digit {
+            font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+            font-size: 34px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 2px;
+            background-color: #1a1a24;
+            border: 1px solid #2e2e3d;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+
+        /* Progressive-enhancement CSS animation.
+           Purely decorative — every client that ignores @keyframes still shows
+           a fully readable, correctly styled OTP because these properties only
+           ever ADD a subtle glow on top of a static, already-finished design;
+           nothing here is required to make the OTP legible. */
+        @media screen {
+            @keyframes nexora-pulse {
+                0%   { box-shadow: 0 0 0px 0px rgba(139, 108, 255, 0.35); }
+                50%  { box-shadow: 0 0 22px 4px rgba(139, 108, 255, 0.28); }
+                100% { box-shadow: 0 0 0px 0px rgba(139, 108, 255, 0.35); }
+            }
+            .otp-glow {
+                animation: nexora-pulse 2.8s ease-in-out infinite;
+            }
+            @keyframes nexora-fade-in {
+                from { opacity: 0; transform: translateY(4px); }
+                to   { opacity: 1; transform: translateY(0); }
+            }
+            .fade-in {
+                animation: nexora-fade-in 0.6s ease-out both;
+            }
+            /* Continuous premium lighting effect around the OTP container's outer
+               border only — the gradient position slowly travels, giving the
+               impression of light moving around the edge. The digits inside
+               otp-inner are on their own static dark background and are never
+               touched by this animation. */
+            @keyframes nexora-border-flow {
+                0%   { background-position: 0% 50%; }
+                50%  { background-position: 100% 50%; }
+                100% { background-position: 0% 50%; }
+            }
+            .otp-shell {
+                animation: nexora-fade-in 0.6s ease-out both, nexora-border-flow 7s ease-in-out 0.6s infinite;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .otp-glow { animation: none !important; box-shadow: 0 0 14px 2px rgba(139, 108, 255, 0.22) !important; }
+            .fade-in { animation: none !important; opacity: 1 !important; transform: none !important; }
+            .otp-shell { animation: none !important; opacity: 1 !important; transform: none !important; background-position: 30% 50% !important; }
+        }
+
+        /* Mobile */
+        @media only screen and (max-width: 600px) {
+            .container { width: 100% !important; }
+            .fluid { width: 100% !important; max-width: 100% !important; }
+            .px-mobile { padding-left: 20px !important; padding-right: 20px !important; }
+            .otp-digit { font-size: 28px !important; letter-spacing: 1.5px !important; padding: 13px 6px !important; }
+            .otp-inner-pad { padding: 20px 16px !important; }
+            .otp-spacer { width: 6px !important; }
+            .h1-mobile { font-size: 20px !important; }
+        }
+
+        a { color: inherit; }
+        .link-plain { color: #a78bfa; text-decoration: underline; }
+    </style>
+</head>
+<body class="bg-body" style="margin:0; padding:0; background-color:#0a0a0f;">
+
+<!-- Preheader (hidden preview text) -->
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#0a0a0f; opacity:0;">
+    Your Nexora AI verification code is ready — it expires in <span th:text="${EXPIRY_MINUTES}">5</span> minutes.
+    &nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
+</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#0a0a0f;">
+    <tr>
+        <td align="center" style="padding: 32px 16px;">
+
+            <!--[if mso]>
+            <table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td>
+            <![endif]-->
+            <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px;">
+
+                <!-- Branding -->
+                <tr>
+                    <td align="center" style="padding: 8px 24px 28px 24px;">
+                        <span style="font-size:18px; font-weight:700; color:#f4f3ff; letter-spacing:0.2px;">Nexora&nbsp;AI</span>
+                    </td>
+                </tr>
+
+                <!-- Main card -->
+                <tr>
+                    <td class="card px-mobile" style="background-color:#131318; border:1px solid #24242e; border-radius:16px; padding: 40px 40px;">
+
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                            <tr>
+                                <td align="center" class="fade-in">
+                                    <h1 class="h1-mobile" style="margin:0 0 10px 0; font-size:22px; line-height:30px; font-weight:700; color:#f4f3ff;">
+                                        Your verification code is ready
+                                    </h1>
+                                    <p style="margin:0 0 30px 0; font-size:15px; line-height:23px; color:#a3a3b2;">
+                                        Hi <span th:text="${USER_NAME}">there</span>, use the code below to continue securely with Nexora&nbsp;AI.
+                                    </p>
+                                </td>
+                            </tr>
+
+                            <!-- OTP block -->
+                            <tr>
+                                <td align="center" style="padding-bottom: 22px;">
+                                    <table role="presentation" cellpadding="0" cellspacing="0" border="0" class="otp-shell">
+                                        <tr>
+                                            <td class="otp-inner otp-inner-pad" style="padding: 26px 30px;">
+                                                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                                                    <tr>
+                                                        <td style="font-size:11px; font-weight:600; letter-spacing:2px; color:#8b8ba3; text-transform:uppercase; padding-bottom:14px;" align="center">
+                                                            One-Time Passcode
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td align="center">
+                                                            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                                                                <tr id="nexora-otp-digits">
+                                                                    <!--
+                                                                      Thymeleaf renders ${OTP_CODE} server-side before send.
+                                                                      000000 below is only a design-time placeholder and is
+                                                                      always replaced — it's never what actually gets sent.
+                                                                    -->
+                                                                    <td class="otp-glow" style="padding: 0 3px;">
+                                                                        <div class="otp-digit" style="padding:14px 10px; text-align:center; min-width:20px;" th:text="${OTP_CODE}">000000</div>
+                                                                    </td>
+                                                                </tr>
+                                                            </table>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td align="center" style="padding-top:16px;">
+                                <span style="display:inline-block; font-size:12px; font-weight:600; color:#c4b5fd; background-color:#211b3a; border:1px solid #3a2f66; border-radius:20px; padding:6px 14px;">
+                                  Valid for <span th:text="${EXPIRY_MINUTES}">5</span> minutes
+                                </span>
+                                                        </td>
+                                                    </tr>
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+
+                            <tr>
+                                <td align="center" style="padding: 4px 8px 6px 8px;">
+                                    <p style="margin:0; font-size:13px; line-height:20px; color:#75758a;">
+                                        This code expires in <span th:text="${EXPIRY_MINUTES}">5</span> minutes. For your security, never share this code with anyone.
+                                    </p>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- Divider -->
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 30px 0 24px 0;">
+                            <tr><td style="border-top:1px solid #24242e; font-size:0; line-height:0;">&nbsp;</td></tr>
+                        </table>
+
+                        <!-- Security note -->
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                            <tr>
+                                <td style="padding: 2px 4px;">
+                                    <p style="margin:0 0 8px 0; font-size:13px; line-height:20px; color:#75758a;">
+                                        🔒&nbsp; Didn't request this code? You can safely ignore this email — your account is still secure.
+                                    </p>
+                                    <p style="margin:0; font-size:13px; line-height:20px; color:#75758a;">
+                                        Nexora AI staff will never ask you for this code. Never share it with anyone, including support.
+                                    </p>
+                                </td>
+                            </tr>
+                        </table>
+
+                    </td>
+                </tr>
+
+                <!-- Footer -->
+                <tr>
+                    <td align="center" style="padding: 28px 24px 8px 24px;">
+                        <p style="margin:0 0 4px 0; font-size:12px; line-height:18px; color:#55556a;">
+                            © <span th:text="${CURRENT_YEAR}">2026</span> Nexora AI &nbsp;·&nbsp; Secure authentication service
+                        </p>
+                        <p style="margin:0; font-size:12px; line-height:18px; color:#45455a;">
+                            This is an automated message — please don't reply to this email.
+                        </p>
+                    </td>
+                </tr>
+
+            </table>
+            <!--[if mso]>
+            </td></tr></table>
+            <![endif]-->
+
+        </td>
+    </tr>
+</table>
+
+</body>
+</html>

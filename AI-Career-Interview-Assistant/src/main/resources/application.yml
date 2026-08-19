@@ -1,0 +1,61 @@
+spring:
+  application:
+    name: AI Career-Interview-Assistant
+  datasource:
+    url: jdbc:mysql://localhost:3307/ai_assistant
+    username: root
+    password: Ram@2245
+  jpa:
+    hibernate:
+      ddl-auto: update
+    database-platform: org.hibernate.dialect.MySQLDialect
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  ai:
+    google:
+      genai:
+        api-key: ${GOOGLE_API_KEY}
+
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: ALWAYS
+            platform: mysql
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+            scope:
+              - openid
+              - profile
+              - email
+
+logging:
+  level:
+    com.career.interview.assistant: DEBUG
+    org.springframework.security: DEBUG
+    org.springframework.security.oauth2: DEBUG
+    org.springframework.security.oauth2.client: DEBUG
+
+secret:
+  key: ${SECRET_KEY}
+
+brevo:
+  api:
+    key: ${BREVO_API_KEY}
+
+otp:
+  expire: ${OTP_EXPIRE}
