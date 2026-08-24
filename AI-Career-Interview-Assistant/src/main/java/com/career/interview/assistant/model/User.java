@@ -19,7 +19,7 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 @Data
-public class User implements UserDetails {
+public class User implements UserDetails{
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -37,6 +37,8 @@ public class User implements UserDetails {
     @Column(nullable = false, unique = true)
     private String phoneNumber;
 
+    private String image;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Roles role = Roles.USER;
@@ -49,8 +51,16 @@ public class User implements UserDetails {
     private LocalDateTime updatedAt;
 
     @ToString.Exclude
+    @OneToMany(mappedBy = "user",cascade = {CascadeType.PERSIST,CascadeType.MERGE})
+    private List<ChatLike> chatLikes = new ArrayList<>();
+
+    @ToString.Exclude
     @OneToMany(mappedBy = "user",fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST,CascadeType.MERGE})
     private List<Conversation> conversations = new ArrayList<>();
+
+    public String getUserName() {
+        return userName;
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
@@ -58,11 +68,7 @@ public class User implements UserDetails {
     }
 
     @Override
-    public @NonNull String getUsername() {
+    public String getUsername() {
         return email;
-    }
-
-    public String getUserName() {
-        return userName;
     }
 }

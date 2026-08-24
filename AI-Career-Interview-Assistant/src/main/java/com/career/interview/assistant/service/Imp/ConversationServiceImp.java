@@ -2,13 +2,16 @@ package com.career.interview.assistant.service.Imp;
 
 import com.career.interview.assistant.exception.ResourceNotFoundException;
 import com.career.interview.assistant.model.Conversation;
+import com.career.interview.assistant.model.ConversationMessage;
 import com.career.interview.assistant.model.ConversationSummary;
 import com.career.interview.assistant.payload.ConversationMessageDTO;
 import com.career.interview.assistant.payload.ConversationSummaryDTO;
 import com.career.interview.assistant.repository.ConversationRepository;
 import com.career.interview.assistant.repository.ConversationSummaryRepository;
+import com.career.interview.assistant.repository.MessageRepository;
 import com.career.interview.assistant.service.ConversationService;
 import lombok.RequiredArgsConstructor;
+import org.modelmapper.ModelMapper;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.Message;
@@ -23,9 +26,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ConversationServiceImp implements ConversationService {
 
+    private final ChatMemoryRepository chatMemoryRepository;
+    private final ModelMapper modelMapper;
     private final ChatClient chatClient;
     private final ConversationSummaryRepository conversationSummaryRepository;
-    private final ChatMemoryRepository chatMemoryRepository;
+    private final MessageRepository  messageRepository;
     private final ConversationRepository conversationRepository;
 
     @Override
@@ -35,14 +40,15 @@ public class ConversationServiceImp implements ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", "conversationId", conversationId));
 
-        List<Message> messages = chatMemoryRepository.findByConversationId(conversation.getId());
+        List<ConversationMessage> messages = messageRepository.findAllByConversationId(conversation.getId());
 
         List<ConversationMessageDTO> conversationMessageDTOS = messages.stream()
                 .map(message -> {
 
                     ConversationMessageDTO conversationMessageDTO = new ConversationMessageDTO();
-                    conversationMessageDTO.setContent(message.getText());
-                    conversationMessageDTO.setRole(message.getMessageType().name());
+                    conversationMessageDTO.setId(message.getId());
+                    conversationMessageDTO.setContent(message.getContent());
+                    conversationMessageDTO.setRole(message.getRole().name());
                     conversationMessageDTO.setCreatedAt(Instant.now());
                     return conversationMessageDTO;
                 }).toList();
@@ -60,10 +66,7 @@ public class ConversationServiceImp implements ConversationService {
         ConversationSummary conversationSummary = conversationSummaryRepository.findByConversationId(conversation.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Summary", "conversationId", conversationId));
 
-        ConversationSummaryDTO conversationSummaryDTO = new  ConversationSummaryDTO();
-        conversationSummaryDTO.setConversationId(conversationSummary.getConversationId());
-        conversationSummaryDTO.setSummary(conversationSummary.getSummary());
-        conversationSummaryDTO.setUpdatedAt(conversationSummary.getUpdatedAt());
+        ConversationSummaryDTO conversationSummaryDTO = modelMapper.map(conversationSummary,ConversationSummaryDTO.class);
         return conversationSummaryDTO;
     }
 
@@ -124,11 +127,7 @@ public class ConversationServiceImp implements ConversationService {
 
         ConversationSummary savedConversationSummary = conversationSummaryRepository.save(conversationSummary);
 
-        ConversationSummaryDTO conversationSummaryDTOSaved = new ConversationSummaryDTO();
-        conversationSummaryDTOSaved.setId(conversationSummary.getId());
-        conversationSummaryDTOSaved.setConversationId(savedConversationSummary.getConversationId());
-        conversationSummaryDTOSaved.setSummary(savedConversationSummary.getSummary());
-        conversationSummaryDTOSaved.setUpdatedAt(savedConversationSummary.getUpdatedAt());
+        ConversationSummaryDTO conversationSummaryDTOSaved = modelMapper.map(savedConversationSummary,ConversationSummaryDTO.class);
         return conversationSummaryDTOSaved;
     }
 

@@ -7,6 +7,7 @@ import {
   Webhook,
   Link2,
   LayoutDashboard,
+  Sparkles,
 } from "lucide-react";
 
 /**
@@ -20,6 +21,17 @@ export const FEATURES = {
     path: "/",
     icon: LayoutDashboard,
   },
+  askAnything: {
+    key: "askAnything",
+    label: "Ask Anything",
+    path: "/ask-anything",
+    icon: Sparkles,
+    mode: "prompt-post",
+    accent: "from-rose-500 to-orange-400",
+    accentRgb: "244, 63, 94",
+    description: "Ask anything — technical, career, general knowledge, or everyday questions, in any language.",
+    placeholder: "Ask anything...",
+  },
   roadmap: {
     key: "roadmap",
     label: "AI Roadmap",
@@ -29,7 +41,7 @@ export const FEATURES = {
     accent: "from-indigo-500 to-violet-500",
     accentRgb: "99, 102, 241",
     description: "Get a personalized learning roadmap based on your goals.",
-    placeholder: "e.g. Roadmap to senior Spring Boot engineer",
+    placeholder: "Generate a roadmap...",
   },
   interview: {
     key: "interview",
@@ -40,7 +52,7 @@ export const FEATURES = {
     accent: "from-blue-500 to-cyan-500",
     accentRgb: "59, 130, 246",
     description: "Practice with tailored questions, answers, and follow-ups.",
-    placeholder: "e.g. Prepare me for a Java backend interview",
+    placeholder: "Prepare for interview...",
   },
   resume: {
     key: "resume",
@@ -51,6 +63,7 @@ export const FEATURES = {
     accent: "from-emerald-500 to-teal-500",
     accentRgb: "16, 185, 129",
     description: "Upload your resume for AI-driven gap analysis and suggestions.",
+    placeholder: "Upload your resume...",
   },
   projects: {
     key: "projects",
@@ -61,7 +74,7 @@ export const FEATURES = {
     accent: "from-amber-500 to-orange-500",
     accentRgb: "245, 158, 11",
     description: "Get practical project ideas that strengthen your profile.",
-    placeholder: "e.g. Suggest projects to improve my Spring Boot skills",
+    placeholder: "Suggest projects...",
   },
   codingReview: {
     key: "codingReview",
@@ -72,7 +85,7 @@ export const FEATURES = {
     accent: "from-fuchsia-500 to-pink-500",
     accentRgb: "217, 70, 239",
     description: "Paste code for an in-depth, professional review.",
-    placeholder: "Paste your code here for review",
+    placeholder: "Paste your code...",
     isCode: true,
   },
   apiReview: {
@@ -84,7 +97,7 @@ export const FEATURES = {
     accent: "from-violet-500 to-purple-500",
     accentRgb: "139, 92, 246",
     description: "Review your REST API design against best practices.",
-    placeholder: "Describe your REST API for review",
+    placeholder: "Review your API...",
     isCode: true,
   },
   linkedin: {
@@ -96,12 +109,13 @@ export const FEATURES = {
     accent: "from-sky-500 to-blue-600",
     accentRgb: "14, 165, 233",
     description: "Generate a recruiter-friendly LinkedIn profile summary.",
-    placeholder: "e.g. Generate a LinkedIn summary for a Java developer",
+    placeholder: "Improve your LinkedIn...",
   },
 };
 
 export const SIDEBAR_FEATURES = [
   FEATURES.dashboard,
+  FEATURES.askAnything,
   FEATURES.roadmap,
   FEATURES.interview,
   FEATURES.resume,
@@ -112,6 +126,7 @@ export const SIDEBAR_FEATURES = [
 ];
 
 export const CHAT_FEATURES = [
+  FEATURES.askAnything,
   FEATURES.roadmap,
   FEATURES.interview,
   FEATURES.resume,

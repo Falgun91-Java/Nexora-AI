@@ -1,5 +1,5 @@
-import { apiPostJson } from "./httpClient";
+import { apiPostJsonStream } from "./httpClient";
 
 export function fetchProjectSuggestions(conversationId, userPrompt, options) {
-  return apiPostJson("/project-suggest", { id: conversationId, userPrompt }, options);
+  return apiPostJsonStream("/project-suggest", { id: conversationId, userPrompt }, options);
 }

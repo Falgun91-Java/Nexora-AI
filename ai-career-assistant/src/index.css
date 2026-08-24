@@ -133,6 +133,58 @@ html.light {
     overflow-x: hidden;
     transition: background-color 0.25s ease, color 0.25s ease;
   }
+  /* touch-action only governs touch-gesture input (pinch/double-tap
+     zoom) — it has no effect on mouse wheel, trackpad, or keyboard
+     zoom, so this is purely a mobile/tablet zoom lock and never
+     changes anything about desktop browser zoom (Ctrl/Cmd +/-). Backs
+     up the viewport meta tag in index.html for browsers/webviews that
+     don't fully honor it. */
+  html, body {
+    touch-action: manipulation;
+  }
+  /* iOS Safari auto-zooms the whole page on focus of any text input/
+     textarea/select whose computed font-size is under 16px — and, as of
+     iOS 10+, it does this regardless of the viewport meta tag's
+     maximum-scale/user-scalable=no (Apple ignores those two properties
+     for accessibility reasons on modern iOS). That's a separate zoom
+     trigger from pinch/double-tap, which the meta tag + gesture guard
+     above already handle, so it needs its own fix: force a >=16px
+     font-size on every field, but ONLY on coarse-pointer (touch)
+     devices, so desktop's existing text-xs/text-sm typography in these
+     same fields is completely unaffected. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+  /* The composer's placeholder text (e.g. "e.g. Suggest projects to
+     improve my Java Spring Boot skills") is long enough to wrap onto a
+     second line on narrow phone/tablet widths. The textarea itself stays
+     fixed at its single-line min-height (min-h-[36px] in
+     PromptComposer.jsx) until the user actually types — auto-grow only
+     runs on input, not for the placeholder — so a wrapped placeholder
+     had no room to render and got visually clipped/overlapped with the
+     mic button next to it. :placeholder-shown scopes this fix to
+     exactly that empty-field state: it truncates the placeholder to one
+     clean line with an ellipsis instead of wrapping. The instant the
+     user types a real character, placeholder-shown no longer matches,
+     so normal wrapping and the existing auto-grow behavior for typed
+     text are completely unaffected. */
+  .composer-textarea:placeholder-shown {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Smooth momentum scrolling on iOS for every scrollable pane (chat
+     history, code blocks, tables) — without this, iOS Safari scrolls
+     these in janky, non-momentum steps, which is most noticeable on long
+     Coding/API Review responses. */
+  .overflow-y-auto,
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
   button, a {
     touch-action: manipulation;
   }
@@ -317,6 +369,27 @@ html.light {
 }
 .animate-pulse-soft {
   animation: pulse-soft 1.8s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------
+   Nexora AI avatar — active/generating glow (see NexoraAvatar.jsx).
+   A soft expanding-and-fading ring behind the mark, only rendered while
+   a real SSE stream is open. Kept subtle: opacity never reaches 0 fully
+   opaque, no scale/bounce, no color flash.
+--------------------------------------------------------------------- */
+@keyframes nexora-pulse {
+  0% { transform: scale(0.85); opacity: 0.55; }
+  70% { transform: scale(1.55); opacity: 0; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+.nexora-pulse {
+  animation: nexora-pulse 1.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nexora-pulse {
+    animation: none;
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------------
@@ -554,12 +627,14 @@ html.light {
 
 /* Recording: solid, unambiguous, no ring/spin/pulse — the audio-signal
    feedback now lives in the top waveform strip instead of the button
-   itself, so the control stays calm and simply communicates "active". */
+   itself, so the control stays calm and simply communicates "active".
+   Solid brand accent (vs. idle's gradient) keeps the two states visually
+   distinct while staying on-theme instead of an unrelated red. */
 .mic-btn-recording {
   border-color: transparent;
-  background-color: var(--color-danger);
+  background-color: var(--color-accent-1-strong);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 6px 14px -6px rgba(var(--color-danger-rgb), 0.55);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), 0 6px 14px -6px rgba(var(--color-accent-1-rgb), 0.55);
 }
 .mic-btn-recording:hover,
 .mic-btn-recording:focus-visible {
@@ -603,7 +678,7 @@ html.light {
   max-width: 3px;
   min-height: 3px;
   border-radius: 999px 999px 0 0;
-  background: linear-gradient(180deg, var(--color-danger), rgba(var(--color-danger-rgb), 0.35));
+  background: linear-gradient(180deg, var(--color-accent-1), rgba(var(--color-accent-2-rgb), 0.35));
   transition: height 0.09s ease-out;
 }
 
@@ -614,7 +689,7 @@ html.light {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background-color: var(--color-danger);
+  background-color: var(--color-accent-1-strong);
   flex-shrink: 0;
 }
 
@@ -741,6 +816,60 @@ html.light {
   border-radius: 0.5rem;
 }
 
+/* ---------------------------------------------------------------------
+   Scroll-to-latest — floating button shown when the user has scrolled
+   away from the newest message. Positioned relative to its own chat
+   container (see the wrapping `relative` div in FeaturePage), so it
+   always targets that container's scroll position, not the page.
+--------------------------------------------------------------------- */
+@keyframes scroll-latest-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.scroll-latest-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 0);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-panel-overlay, var(--color-panel));
+  color: var(--color-text-muted);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease,
+    transform 0.12s ease, box-shadow 0.15s ease;
+  animation: scroll-latest-in 0.18s ease-out;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.scroll-latest-btn:hover,
+.scroll-latest-btn:focus-visible {
+  color: var(--color-text);
+  border-color: rgba(var(--color-accent-1-rgb), 0.45);
+  background-color: var(--color-panel-raised);
+  box-shadow: 0 10px 24px -10px rgba(var(--color-accent-1-rgb), 0.5), var(--shadow-md);
+}
+.scroll-latest-btn:focus-visible {
+  outline: 2px solid var(--color-accent-1);
+  outline-offset: 2px;
+}
+.scroll-latest-btn:active {
+  transform: translate(-50%, 0) scale(0.92);
+}
+
 /* Premium notification enter/exit — subtle slide + fade, no bounce or
    spin, matching the "no excessive animation" requirement. Covered by the
    prefers-reduced-motion block below like every other animation here. */
@@ -769,6 +898,224 @@ html.light {
   .otp-code-input {
     width: 2.25rem;
     height: 2.75rem;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Streaming AI response — live text cursor shown at the end of a
+   response while it's still arriving (reuses the existing caret-blink
+   keyframes from the conversation-title animation, so this introduces
+   no new motion language). Purely visual; disappears the moment the
+   response completes and the structured cards take over.
+--------------------------------------------------------------------- */
+.stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--color-accent-1);
+  animation: caret-blink 0.85s steps(1) infinite;
+}
+
+/* ---------------------------------------------------------------------
+   Example-prompt suggestion chips (empty chat state). Wraps into
+   compact rows at every viewport width so it fits the mobile viewport
+   without horizontal scrolling or clipped text.
+--------------------------------------------------------------------- */
+.suggestion-chip {
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.suggestion-chip:active {
+  transform: scale(0.97);
+}
+
+/* ---------------------------------------------------------------------
+   Premium initial-load entrance animation (SplashScreen.jsx). Every
+   element below animates only `transform`/`opacity` (GPU-friendly, no
+   layout thrash) except the glow orb's one-time blur, which is a single
+   static-sized element, not a system. Sequence: ambient wash → glow →
+   logo settle → one soft light sweep → wordmark reveal, then a
+   continuous cross-fade/scale exit so the app underneath is revealed
+   smoothly rather than the splash vanishing to a blank frame first.
+   Covered by the global prefers-reduced-motion override further below
+   (it collapses every animation/transition duration here to ~0, so
+   reduced-motion users get an effectively instant, simple appearance
+   instead of the full sequence).
+--------------------------------------------------------------------- */
+.splash-root {
+  animation: splash-bg-in 0.5s ease-out both;
+}
+.splash-root-leaving {
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+@keyframes splash-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.splash-ambient {
+  background: radial-gradient(
+    ellipse 60% 45% at 50% 42%,
+    rgba(var(--color-accent-1-rgb), 0.14) 0%,
+    rgba(var(--color-accent-2-rgb), 0.06) 45%,
+    transparent 75%
+  );
+  opacity: 0;
+  animation: splash-ambient-in 0.7s 0.05s ease-out both;
+}
+@keyframes splash-ambient-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.splash-glow {
+  width: 132px;
+  height: 132px;
+  border-radius: 9999px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.7);
+  background: radial-gradient(circle, rgba(var(--color-accent-1-rgb), 0.32) 0%, transparent 70%);
+  filter: blur(22px);
+  opacity: 0;
+  animation: splash-glow-in 0.6s 0.05s ease-out both;
+}
+@keyframes splash-glow-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.splash-mark {
+  overflow: hidden;
+  border-radius: 20px;
+  animation: splash-mark-in 0.55s 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+  filter: drop-shadow(0 6px 20px rgba(var(--color-accent-1-rgb), 0.22));
+}
+@keyframes splash-mark-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.splash-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.55) 48%,
+    transparent 66%
+  );
+  mix-blend-mode: overlay;
+  transform: translateX(-120%);
+  opacity: 0;
+  animation: splash-sweep-move 0.55s 0.5s ease-in-out both;
+}
+html.light .splash-sweep {
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.75) 48%,
+    transparent 66%
+  );
+}
+@keyframes splash-sweep-move {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
+.splash-word {
+  animation: splash-word-in 0.5s 0.68s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes splash-word-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Three small ambient points of light, not a particle system — each is
+   one element, animating only opacity/transform in a slow, quiet loop.
+   Positioned relative to the logo via absolute offsets. */
+.splash-particle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--color-accent-1-strong);
+  opacity: 0;
+  animation: splash-particle-float 3.2s ease-in-out 0.3s infinite;
+}
+.splash-particle-1 {
+  top: -6px;
+  left: -34px;
+  animation-delay: 0.3s;
+}
+.splash-particle-2 {
+  top: 10px;
+  right: -40px;
+  animation-delay: 0.75s;
+}
+.splash-particle-3 {
+  bottom: 4px;
+  left: -14px;
+  animation-delay: 1.1s;
+}
+@keyframes splash-particle-float {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+  30% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.35;
+    transform: translateY(-6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.8);
   }
 }
 

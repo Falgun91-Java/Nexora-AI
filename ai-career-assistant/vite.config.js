@@ -10,8 +10,19 @@ export default defineConfig({
     // entirely in development WITHOUT touching the backend's API contract.
     // In production, VITE_API_BASE_URL is used directly and the backend
     // must have CORS configured for the frontend's origin (see README).
+    //
+    // IMPORTANT: this key must be "/api/v1", not the shorter "/api". Vite's
+    // proxy match is a plain string-prefix check (`path.startsWith(key)`),
+    // not a path-segment match — with a "/api" key, a hard page load or
+    // refresh on the SPA route "/api-review" (React Router, client-side)
+    // ALSO starts with "/api" and gets hijacked by this proxy and sent to
+    // the backend, which has no GET mapping for it, producing Spring's own
+    // Whitelabel error page instead of the app. Every real API call this
+    // app makes already goes through the "/api/v1" prefix (see
+    // api/httpClient.js's API_PREFIX), so scoping the proxy to exactly
+    // that prefix fixes the collision without affecting any real request.
     proxy: {
-      '/api': {
+      '/api/v1': {
         target: 'http://localhost:8080',
         changeOrigin: true,
       },

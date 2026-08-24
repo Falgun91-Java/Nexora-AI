@@ -3,7 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- maximum-scale=1 + user-scalable=no lock pinch-to-zoom and
+         double-tap-to-zoom on mobile/tablet browsers, keeping the app at
+         its intended responsive scale there. This tag is only ever read
+         by mobile browsers for touch-gesture zoom — desktop browsers
+         don't consult the viewport meta tag for their own zoom feature
+         at all, so Ctrl/Cmd +/- and the browser's zoom controls keep
+         working normally and this can never break them. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#0b0d12" />
     <meta name="description" content="Nexora AI — your AI-powered career and interview assistant." />
     <title>Nexora AI — Career & Interview Assistant</title>

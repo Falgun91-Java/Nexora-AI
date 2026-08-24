@@ -27,16 +27,16 @@ const ConversationContext = createContext(null);
  * the backend id, which is what makes switching between conversations (and
  * restoring one from the backend) simple: nothing has to be renamed.
  *
- * CROSS-BROWSER RESTORATION: GET /api/v1/auths/conversation returns the
- * authenticated user's conversation ids — [{ id, userPrompt }, ...] — with
- * no field saying which feature each one belongs to (see AuthContext,
- * which fetches this list). Because of that, this file cannot silently
- * attribute a restored id to the "right" feature; restoreConversation()
- * only ever runs when a person explicitly picks a listed id from a
- * specific feature page (see ConversationHistoryBar), which is what
- * decides "this conversation belongs to this feature" going forward on
- * this browser. Once picked, it's stored locally like any other
- * conversation and reused correctly (same id, same feature) from then on.
+ * CROSS-BROWSER RESTORATION: GET /api/v1/auths/conversation now returns
+ * the authenticated user's conversations as { id, userPrompt, feature_type }
+ * — feature_type is what actually decides which feature a restored
+ * conversation belongs to (see utils/restoreAssignment.js, called from
+ * FeaturePage). This function itself stays feature-agnostic on purpose —
+ * it just attaches whatever (featureKey, backendId) pair its caller
+ * already resolved — but the caller no longer has to guess that pairing
+ * blind; restoreAssignment.js resolves it from feature_type first, and
+ * only falls back to prompt-keyword matching for rows where feature_type
+ * is missing or unrecognized.
  *
  * SOURCE OF TRUTH: `stateRef` (a plain mutable ref), not the `byFeature`
  * useState value. Every mutator below writes to stateRef synchronously
@@ -228,7 +228,10 @@ export function ConversationProvider({ children }) {
       const k = key ?? featureState.activeKey;
       const existing = featureState.conversations[k];
       if (!existing) return id;
-      const nextMessages = [...existing.messages, { id, timestamp, ...message }];
+      // serverId: the real backend ConversationMessage id, filled in later
+      // if/when it becomes available (see hydrateMessages' comment) —
+      // never invented here. liked: local optimistic state for LikeButton.
+      const nextMessages = [...existing.messages, { id, timestamp, serverId: null, liked: false, ...message }];
       const isFirstUserMsg = existing.messages.length === 0 && message.role === "user";
       // Only fall back to a locally-derived title (truncated first prompt)
       // when nothing better exists yet. Once the AI title-generation API
@@ -274,18 +277,24 @@ export function ConversationProvider({ children }) {
   );
 
   /**
-   * Stores the conversation id the backend assigned, from the response
-   * body's top-level `id` field — unchanged contract from before. The
-   * frontend-only `key` for this conversation never changes; only its
-   * `id` moves from null to the backend's real id (or, if the backend
-   * ever echoes back a *different* id than one already stored, we still
-   * adopt it — backend is the source of truth — but log it, since that
-   * would mean something upstream regenerated the conversation
-   * unexpectedly).
+   * Stores the conversation id the backend assigned. This is the id read
+   * directly off the SSE stream's `{ conversationId, content }` events
+   * (see api/httpClient's apiPostJsonStream, which resolves to
+   * `{ data, conversationId }` precisely so this never has to go looking
+   * for an `id` field on the assembled DTO — the DTO never carries one).
+   * The frontend-only `key` for this conversation never changes; only
+   * its `id` moves from null to the backend's real id (or, if the
+   * backend ever echoes back a *different* id than one already stored,
+   * we still adopt it — backend is the source of truth — but log it,
+   * since that would mean something upstream regenerated the
+   * conversation unexpectedly).
+   *
+   * Safe to call more than once with the same id for the same
+   * conversation (e.g. once early from onConversationId, again after
+   * the stream finishes) — it's a no-op once the id already matches.
    */
   const reconcileConversationId = useCallback(
-    (featureKey, responseBody, key) => {
-      const backendId = responseBody?.id ?? null;
+    (featureKey, backendId, key) => {
       if (backendId == null) return;
       const current = stateRef.current;
       const featureState = current[featureKey];
@@ -300,6 +309,61 @@ export function ConversationProvider({ children }) {
         );
       }
       const updatedConv = { ...existing, id: backendId };
+      commit({
+        ...current,
+        [featureKey]: { ...featureState, conversations: { ...featureState.conversations, [k]: updatedConv } },
+      });
+    },
+    [commit]
+  );
+
+  /**
+   * Fills in `serverId` (the real backend ConversationMessage.id, now that
+   * ConversationMessageDTO carries one) on messages sent LIVE this session.
+   * hydrateMessages already attaches it for anything restored via
+   * GET /conversations/{id}/messages, since that response includes it
+   * directly — but the SSE stream itself never has, and still doesn't,
+   * carry a per-message id (only `{ conversationId, content }` per event),
+   * so a message the user just sent has no serverId the moment it finishes
+   * streaming. This is the reconciliation step for that gap: called once
+   * right after a response completes, using the SAME existing history
+   * endpoint (no new endpoint, no SSE change) to fetch this conversation's
+   * persisted messages and align them back onto local state by position —
+   * both lists are in the same chronological order, so a straightforward
+   * index match from the end (most recent messages first) is safe here for
+   * a single-user, sequential conversation. Only patches messages that
+   * don't already have a serverId; never overwrites one that's already
+   * set, and never touches content/role/timestamp — those stay exactly
+   * what streamed in.
+   */
+  const reconcileMessageIds = useCallback(
+    (featureKey, backendMessages, key) => {
+      if (!Array.isArray(backendMessages) || backendMessages.length === 0) return;
+      const current = stateRef.current;
+      const featureState = current[featureKey];
+      if (!featureState) return;
+      const k = key ?? featureState.activeKey;
+      const existing = featureState.conversations[k];
+      if (!existing || existing.messages.length === 0) return;
+
+      // Align from the end: the last N local messages correspond to the
+      // last N backend messages, where N = min(local length, backend
+      // length). This keeps the match correct even if the local list has
+      // a slightly different length (e.g. an earlier error/regenerate).
+      const localMessages = existing.messages;
+      const offset = backendMessages.length - localMessages.length;
+      let changed = false;
+      const nextMessages = localMessages.map((m, i) => {
+        if (m.serverId != null) return m;
+        const backendIndex = i + offset;
+        const match = backendMessages[backendIndex];
+        if (!match?.id) return m;
+        changed = true;
+        return { ...m, serverId: match.id };
+      });
+      if (!changed) return;
+
+      const updatedConv = { ...existing, messages: nextMessages };
       commit({
         ...current,
         [featureKey]: { ...featureState, conversations: { ...featureState.conversations, [k]: updatedConv } },
@@ -347,28 +411,6 @@ export function ConversationProvider({ children }) {
   );
 
   /**
-   * Attempts to parse a persisted assistant message's `content` string as
-   * the structured JSON a feature's AI response returns (RoadmapDTO,
-   * InterviewDTO, LinkedinDTO, etc.). Returns the parsed object only when
-   * it's a genuine object (not a bare string/number/array/null) — so
-   * StructuredResult/LinkedinPreview render it exactly like a live
-   * response does. Returns null for plain text/Markdown content, which
-   * MessageBubble then renders as normal chat text.
-   */
-  function parseStructuredContent(content) {
-    if (typeof content !== "string") return null;
-    const trimmed = content.trim();
-    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-      return null;
-    } catch {
-      return null; // Not valid JSON — fall back to plain text, never crash.
-    }
-  }
-
-  /**
    * Replaces this conversation's local messages with the persisted
    * ConversationMessageDTO[] from GET /conversations/{id}/messages —
    * { role, content, createdAt } exactly, per the backend contract. Only
@@ -376,15 +418,15 @@ export function ConversationProvider({ children }) {
    * never clobber an in-progress local chat (e.g. a request already sent
    * on this same conversation before the fetch resolved).
    *
-   * Two things a live request gets "for free" that historical messages
-   * need rebuilt here: (1) `data` — MessageBubble only renders the
-   * professional structured UI when a message has `.data`; a live
-   * response sets that directly (see FeaturePage's runRequest), but
-   * content loaded from history is just a persisted string, so it's
-   * parsed back into an object here. (2) the conversation's title, when
-   * restoreConversation couldn't derive one from the list endpoint's
-   * optional userPrompt field — this uses the real first user message
-   * instead, which is always present once history loads.
+   * Every assistant message's `content` is plain Markdown/prose — every
+   * system prompt on the backend explicitly forbids JSON/DTO output — so
+   * a historical message needs nothing rebuilt beyond what's already
+   * persisted; MessageBubble renders `content` as Markdown for both a
+   * live response and a restored one, identically. This also derives
+   * the conversation's title when restoreConversation couldn't get one
+   * from the list endpoint's optional userPrompt field, using the real
+   * first user message instead, which is always present once history
+   * loads.
    */
   const hydrateMessages = useCallback(
     (featureKey, key, backendMessages) => {
@@ -396,12 +438,21 @@ export function ConversationProvider({ children }) {
       const messages = (backendMessages || []).map((m) => {
         const role = (m.role || "").toLowerCase() === "user" ? "user" : "assistant";
         const timestamp = m.createdAt ? new Date(m.createdAt).getTime() : Date.now();
-        const base = { id: uuidv4(), role, content: m.content, status: "success", timestamp };
-        if (role === "assistant") {
-          const data = parseStructuredContent(m.content);
-          if (data) return { ...base, data };
-        }
-        return base;
+        // `serverId`/`liked`: forward-compatible only. The current history
+        // DTO is { role, content, createdAt } — no per-message id or like
+        // state — so these stay null/false for every restored message
+        // today; see MessageBubble/LikeButton for how that's handled. If
+        // the backend ever adds an id (or a liked flag) here, it starts
+        // flowing through automatically with no other change needed.
+        return {
+          id: uuidv4(),
+          role,
+          content: m.content,
+          status: "success",
+          timestamp,
+          serverId: m.id ?? null,
+          liked: m.liked ?? false,
+        };
       });
 
       let title = existing.title;
@@ -539,6 +590,7 @@ export function ConversationProvider({ children }) {
       appendMessage,
       updateMessage,
       reconcileConversationId,
+      reconcileMessageIds,
       clearConversation,
       getConversation,
       listConversationsForFeature,
@@ -559,6 +611,7 @@ export function ConversationProvider({ children }) {
       appendMessage,
       updateMessage,
       reconcileConversationId,
+      reconcileMessageIds,
       clearConversation,
       getConversation,
       listConversationsForFeature,

@@ -39,6 +39,6 @@ public class Conversation {
     private User user;
 
     @ToString.Exclude
-    @OneToMany(mappedBy = "conversation",fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "conversation",fetch = FetchType.LAZY,cascade = {CascadeType.PERSIST,CascadeType.MERGE})
     private List<ConversationMessage> messages = new ArrayList<>();
 }

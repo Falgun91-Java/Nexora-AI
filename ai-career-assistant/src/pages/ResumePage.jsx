@@ -1,12 +1,17 @@
 import { useCallback, useRef, useState } from "react";
-import { UploadCloud, FileText, X, Loader2 } from "lucide-react";
+import { UploadCloud, FileText, X, Loader2, Copy, Check, AlertCircle } from "lucide-react";
 import { FEATURES } from "../utils/features";
 import { analyzeResume } from "../api/resumeApi";
+import { generateConversationTitle } from "../api/titleApi";
 import { ApiError } from "../api/httpClient";
+import { useConversations } from "../context/ConversationContext";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import ErrorState from "../components/ui/ErrorState";
-import StructuredResult from "../components/features/StructuredResult";
+import MarkdownMessage from "../components/chat/MarkdownMessage";
+import NexoraAvatar from "../components/chat/NexoraAvatar";
+import ConversationTitle from "../components/chat/ConversationTitle";
+import { copyTextToClipboard } from "../utils/clipboard";
 import { useToast } from "../components/ui/Toast";
 
 const ACCEPTED_TYPES = [".pdf", ".doc", ".docx"];
@@ -18,22 +23,52 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Resume Analyzer is its own flow — it does NOT use ConversationContext,
-// ChatMemory, or any conversationId. The backend endpoint is stateless per
-// upload (POST /resume/analyzer, no id in the path or response), so this
-// page just tracks the current file + last result locally.
+// Resume Analyzer now has its own single, ongoing conversation — same
+// "one conversation per feature" model as FeaturePage — tracked via
+// ConversationContext under the "resume" feature key, isolated from
+// every other feature's conversation id. Only the conversationId is
+// borrowed from that context; this page still keeps its own local
+// file/result state rather than a message list, since it isn't a chat UI.
 export default function ResumePage() {
   const feature = FEATURES.resume;
   const { push } = useToast();
+  const {
+    ensureConversation,
+    getConversationId,
+    reconcileConversationId,
+    getConversation,
+    setTitle,
+    setTitleStatus,
+  } = useConversations();
 
   const [file, setFile] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [status, setStatus] = useState("idle"); // idle | loading | success | error
+  const [status, setStatus] = useState("idle"); // idle | uploading | streaming | success | error
+  const [previewText, setPreviewText] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+  const [copyState, setCopyState] = useState("idle");
   const inputRef = useRef(null);
   const abortRef = useRef(null);
+  const rafRef = useRef(null);
+
+  const conversation = getConversation("resume");
+
+  // Same pattern as FeaturePage's maybeGenerateTitle: only fires once per
+  // conversation (guarded by titleSource still being "default"/"pending"),
+  // reuses the existing generateConversationTitle -> POST
+  // /written-conversation-name flow, never invents a new endpoint. Resume
+  // has no free-text "first prompt" the way chat features do, so the
+  // uploaded file's name stands in as the seed text — same title API,
+  // same contract, just a different seed string.
+  const maybeGenerateTitle = (seedText, targetKey, wasEmpty) => {
+    if (!wasEmpty) return;
+    setTitleStatus("resume", targetKey, "generating");
+    generateConversationTitle(seedText)
+      .then((title) => setTitle("resume", targetKey, title, "ai"))
+      .catch(() => setTitleStatus("resume", targetKey, "error"));
+  };
 
   const validateAndSetFile = (candidate) => {
     if (!candidate) return;
@@ -61,21 +96,54 @@ export default function ResumePage() {
 
   const handleAnalyze = async () => {
     if (!file) return;
-    setStatus("loading");
+    setStatus("uploading");
     setError(null);
     setProgress(0);
+    setPreviewText("");
+    setResult(null);
 
     const controller = new AbortController();
     abortRef.current = controller;
 
+    // ensureConversation creates this feature's single conversation on the
+    // very first analysis and is a no-op on every later one (including
+    // "Re-analyze" and switching to a different file) — so every request
+    // shares the same frontend key, and therefore the same backend
+    // conversationId once one exists.
+    const targetKey = ensureConversation("resume");
+    const conversationId = getConversationId("resume", targetKey);
+    const wasEmpty = (getConversation("resume", targetKey)?.titleSource ?? "default") === "default";
+    maybeGenerateTitle(`Resume analysis: ${file.name}`, targetKey, wasEmpty);
+
+    let latestPreview = "";
+    const flushPreview = () => {
+      rafRef.current = null;
+      setPreviewText(latestPreview);
+    };
+
     try {
-      const data = await analyzeResume(file, {
-        onProgress: setProgress,
+      const { data: finalText, conversationId: resultConversationId } = await analyzeResume(conversationId, file, {
+        onProgress: (pct) => {
+          setProgress(pct);
+          // Upload finished, backend is now streaming the analysis back —
+          // switch the UI from an upload bar to a live response state.
+          if (pct >= 100) setStatus((s) => (s === "uploading" ? "streaming" : s));
+        },
+        onChunk: (preview) => {
+          setStatus((s) => (s === "uploading" ? "streaming" : s));
+          latestPreview = preview;
+          if (rafRef.current == null) rafRef.current = requestAnimationFrame(flushPreview);
+        },
+        onConversationId: (id) => reconcileConversationId("resume", id),
         signal: controller.signal,
       });
-      setResult(data);
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      reconcileConversationId("resume", resultConversationId);
+      setResult(finalText);
+      setPreviewText("");
       setStatus("success");
     } catch (err) {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
       const message = err instanceof ApiError ? err.message : "Upload failed. Check your connection and try again.";
       setError(message);
       setStatus("error");
@@ -87,17 +155,70 @@ export default function ResumePage() {
     setFile(null);
     setProgress(0);
     setStatus("idle");
+    setPreviewText("");
     setResult(null);
     setError(null);
     if (inputRef.current) inputRef.current.value = "";
   };
 
-  const isUploading = status === "loading";
+  const handleCopyResult = async () => {
+    const succeeded = await copyTextToClipboard(result || "");
+    setCopyState(succeeded ? "copied" : "error");
+    if (!succeeded) push("Couldn't copy to clipboard. Try selecting and copying the text manually.", "error");
+    setTimeout(() => setCopyState("idle"), 1500);
+  };
+
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+
+  const startEditingTitle = () => {
+    if (!conversation) return;
+    setTitleDraft(conversation.title || "");
+    setIsEditingTitle(true);
+  };
+
+  const saveTitle = () => {
+    const trimmed = titleDraft.trim();
+    // Same frontend-only rename as FeaturePage — backend has no
+    // title-update endpoint, so this never touches conversationId.
+    if (trimmed && conversation) setTitle("resume", conversation.key, trimmed, "manual");
+    setIsEditingTitle(false);
+  };
+
+  const isUploading = status === "uploading";
+  const isStreaming = status === "streaming";
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-(--color-border) px-4 py-2.5 lg:px-6">
-        <p className="text-xs font-medium text-(--color-text-faint)">&nbsp;</p>
+      <div className="flex items-center justify-between gap-3 border-b border-(--color-border) px-4 py-2.5 lg:px-6">
+        {isEditingTitle ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <input
+              autoFocus
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveTitle();
+                if (e.key === "Escape") setIsEditingTitle(false);
+              }}
+              className="min-w-0 flex-1 rounded-md border border-(--color-border) bg-(--color-panel) px-2 py-1 text-sm font-medium text-(--color-text) outline-none focus:border-(--color-accent-1)"
+            />
+            <button onClick={saveTitle} aria-label="Save title" className="text-(--color-text-faint) hover:text-(--tone-success-text)">
+              <Check size={16} />
+            </button>
+            <button onClick={() => setIsEditingTitle(false)} aria-label="Cancel" className="text-(--color-text-faint) hover:text-(--tone-danger-text)">
+              <X size={16} />
+            </button>
+          </div>
+        ) : (
+          <div className="group flex min-w-0 flex-1 items-center gap-1.5">
+            {conversation ? (
+              <ConversationTitle conversation={conversation} onStartEdit={startEditingTitle} />
+            ) : (
+              <p className="text-xs font-medium text-(--color-text-faint)">&nbsp;</p>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-6 lg:px-6">
@@ -180,7 +301,13 @@ export default function ResumePage() {
                 </div>
               )}
 
-              {!isUploading && status !== "success" && (
+              {isStreaming && !previewText && (
+                <p className="mt-4 flex items-center gap-1.5 text-xs text-(--color-text-faint)">
+                  <Loader2 size={12} className="animate-spin" /> Nexora AI is analyzing your resume…
+                </p>
+              )}
+
+              {!isUploading && !isStreaming && status !== "success" && (
                 <Button className="mt-4 w-full" onClick={handleAnalyze}>
                   Analyze Resume
                 </Button>
@@ -194,10 +321,41 @@ export default function ResumePage() {
             </Card>
           )}
 
+          {isStreaming && previewText && (
+            <Card className="animate-fade-in-up p-5">
+              <div className="mb-3 flex items-center gap-2 text-xs font-medium text-(--color-text-faint)">
+                <NexoraAvatar size="xs" active />
+                Nexora AI is responding
+              </div>
+              <MarkdownMessage content={previewText} isStreaming />
+            </Card>
+          )}
+
           {status === "success" && result && (
-            <div className="animate-fade-in-up">
-              <StructuredResult featureKey="resume" data={result} onRegenerate={handleAnalyze} />
-            </div>
+            <Card className="animate-fade-in-up p-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-(--color-text-faint)">
+                  <NexoraAvatar size="xs" />
+                  Resume Analysis
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={handleAnalyze}>
+                    Re-analyze
+                  </Button>
+                  <button
+                    onClick={handleCopyResult}
+                    className={`text-(--color-text-faint) hover:text-(--color-text-muted) ${
+                      copyState === "error" ? "text-(--color-danger)" : ""
+                    }`}
+                    aria-label={copyState === "error" ? "Copy failed, tap to retry" : "Copy analysis"}
+                    title={copyState === "error" ? "Couldn't copy — tap to retry" : "Copy analysis"}
+                  >
+                    {copyState === "copied" ? <Check size={14} /> : copyState === "error" ? <AlertCircle size={14} /> : <Copy size={14} />}
+                  </button>
+                </div>
+              </div>
+              <MarkdownMessage content={result} />
+            </Card>
           )}
         </div>
       </div>

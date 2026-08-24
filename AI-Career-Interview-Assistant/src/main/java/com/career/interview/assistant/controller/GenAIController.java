@@ -1,28 +1,20 @@
 package com.career.interview.assistant.controller;
 
 import com.career.interview.assistant.payload.ConversationDTO;
-import com.career.interview.assistant.payload.UserProfileDTO;
 import com.career.interview.assistant.payload.UserPromptDTO;
 import com.career.interview.assistant.payload.UserPromptResponse;
 import com.career.interview.assistant.projections.*;
-import com.career.interview.assistant.service.RoadmapService;
-import jakarta.validation.Valid;
+import com.career.interview.assistant.service.GenAIService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-import tools.jackson.core.JsonParser;
-import tools.jackson.databind.ObjectMapper;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.io.IOException;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -31,73 +23,72 @@ import java.util.stream.Stream;
 @Slf4j
 public class GenAIController {
 
-    private final ObjectMapper objectMapper;
-    private final RoadmapService roadmapService;
+    private final GenAIService genAIService;
 
-    @PostMapping("/roadmap-assistant")
-    public ResponseEntity<RoadmapDTO> generateRoadmapAssistant(
-            @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/roadmap-assistant",produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> generateRoadmapAssistant(
+            @RequestBody ConversationDTO conversationDTO) throws IOException {
 
-        RoadmapDTO generatedRoadmap = roadmapService.
+        SseEmitter generatedRoadmap = genAIService.
                 generateRoadmapFromAssistant(conversationDTO);
 
-        return ResponseEntity.status(HttpStatus.OK).body(roadmapDTOStream);
+        return ResponseEntity.status(HttpStatus.OK).body(generatedRoadmap);
     }
 
-    @PostMapping("/interview-assistant")
-    public ResponseEntity<AIInterviewDTO> generateInterviewQueAssistant(
-           @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/interview-assistant",produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> generateInterviewQueAssistant(
+           @RequestBody ConversationDTO conversationDTO) throws IOException {
 
-        AIInterviewDTO aiInterviewResponse = roadmapService.
+        SseEmitter aiInterviewResponse = genAIService.
                 generateInterviewQuestions(conversationDTO);
         return ResponseEntity.status(HttpStatus.OK).body(aiInterviewResponse);
     }
 
-    // change the endpoint so frontend need to use.
+    @PostMapping(value = "/resume/analyzer/{conversationId}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> analyzeResumeAssistant(
+            @RequestParam MultipartFile userPrompt,
+            @PathVariable String conversationId) throws IOException {
 
-    @PostMapping(value = "/resume/analyzer",
-            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ResumeAnalyzerDTO> analyzeResumeAssistant(
-            @RequestParam MultipartFile userPrompt){
-
-        ResumeAnalyzerDTO resumeAnalysisResponse = roadmapService.
-                resumeAnalysis(userPrompt);
+        log.info("Conversation id received: {}", conversationId);
+        SseEmitter resumeAnalysisResponse = genAIService.resumeAnalysis(userPrompt,conversationId);
         return ResponseEntity.status(HttpStatus.OK).body(resumeAnalysisResponse);
     }
 
-    @PostMapping("/project-suggest")
-    public ResponseEntity<ProjectSuggestionDTO> ProjectSuggestionAssistant(
-           @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/project-suggest",produces =  MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> ProjectSuggestionAssistant(
+           @RequestBody ConversationDTO conversationDTO) throws IOException {
 
-        ProjectSuggestionDTO projectSuggestResponse = roadmapService.
+        SseEmitter projectSuggestResponse = genAIService.
                 generateSuggestionProjects(conversationDTO);
         return ResponseEntity.status(HttpStatus.OK).body(projectSuggestResponse);
     }
 
-    @PostMapping("/coding-review")
-    public ResponseEntity<CodingReviewResponseDTO> codingReviewAssistant(
-            @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/coding-review",produces =   MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> codingReviewAssistant(
+            @RequestBody ConversationDTO conversationDTO) throws IOException {
 
-        CodingReviewResponseDTO codingReviewResponse = roadmapService.
+        SseEmitter codingReviewResponse = genAIService.
                 codingReview(conversationDTO);
         return ResponseEntity.status(HttpStatus.OK).body(codingReviewResponse);
     }
 
-    @PostMapping("/api-review")
-    public ResponseEntity<APIReviewResponseDTO> apiReviewFromAssistant(
-            @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/api-review",produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> apiReviewFromAssistant(
+            @RequestBody ConversationDTO conversationDTO) throws IOException {
 
-        APIReviewResponseDTO apiReviewResponseDTO = roadmapService.
+        log.info("Request received from frontend!!");
+        SseEmitter apiReviewResponseDTO = genAIService.
                 apiDesignReview(conversationDTO);
         return new ResponseEntity<>(apiReviewResponseDTO, HttpStatus.OK);
     }
 
-    @PostMapping("/profile-summary")
-    public ResponseEntity<LinkedinSummaryResponse> generateProfileSummary(
-           @RequestBody ConversationDTO conversationDTO){
+    @PostMapping(value = "/profile-summary",produces =   MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> generateProfileSummary(
+           @RequestBody ConversationDTO conversationDTO) throws IOException {
 
         log.info("Request recevied from frontend!!");
-        LinkedinSummaryResponse summaryResponse = roadmapService.
+        SseEmitter summaryResponse = genAIService.
                 generateResponse(conversationDTO);
         return ResponseEntity.status(HttpStatus.OK).body(summaryResponse);
     }
@@ -105,7 +96,14 @@ public class GenAIController {
     @PostMapping("/written-conversation-name")
     public ResponseEntity<UserPromptResponse> getWrittenConversationName(@RequestBody UserPromptDTO userPrompt){
 
-        UserPromptResponse writtenConversationName = roadmapService.getConversationNameByLLM(userPrompt);
+        UserPromptResponse writtenConversationName = genAIService.getConversationNameByLLM(userPrompt);
         return ResponseEntity.status(HttpStatus.OK).body(writtenConversationName);
+    }
+
+    @PostMapping("/ask-anything")
+    public ResponseEntity<SseEmitter> askAnything(@RequestBody ConversationDTO conversationDTO) throws IOException {
+
+        SseEmitter askAnyResponse = genAIService.askAnything(conversationDTO);
+        return ResponseEntity.status(HttpStatus.OK).body(askAnyResponse);
     }
 }

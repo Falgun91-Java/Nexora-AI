@@ -8,7 +8,7 @@ export default function EmptyState({ icon: Icon, title, description, action }) {
       )}
       <h3 className="text-base font-semibold text-(--color-text)">{title}</h3>
       {description && <p className="mt-1.5 max-w-sm text-sm text-(--color-text-muted)">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-5 w-full min-w-0">{action}</div>}
     </div>
   );
 }

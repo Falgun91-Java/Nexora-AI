@@ -25,6 +25,8 @@ public class SecurityConfig {
 
         https.csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(authorizeRequests -> authorizeRequests
+                        .requestMatchers("/api/v1/likes/**").permitAll()
+                        .requestMatchers("/api/v1/messages/**").permitAll()
                         .requestMatchers("/api/v1/otps/**").permitAll()
                         .requestMatchers("/api/v1/auths/**").permitAll()
                         .requestMatchers("/api/v1/**").permitAll()

@@ -1,12 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signUp as signUpRequest, signIn as signInRequest, fetchConversations as fetchConversationsRequest } from "../api/authApi";
-import { fetchProfile as fetchProfileRequest } from "../api/profileApi";
+import {
+  fetchProfile as fetchProfileRequest,
+  uploadProfileImage as uploadProfileImageRequest,
+  resolveProfileImageSrc,
+} from "../api/profileApi";
+import { ApiError } from "../api/httpClient";
 import { OAUTH_PROVIDER_STORAGE_KEY } from "../components/auth/SocialAuthButton";
 
 const AuthContext = createContext(null);
 
 const USER_STORAGE_KEY = "aica.auth.user";
 const TOKEN_STORAGE_KEY = "aica.auth.token";
+const IMAGE_VERSION_STORAGE_KEY = "aica.auth.imageVersion";
+
+function readStoredImageVersion() {
+  try {
+    return localStorage.getItem(IMAGE_VERSION_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
 // The backend contract for /auths/login only guarantees a professional
 // success message — it does not guarantee a token field, and the frontend
@@ -99,6 +113,17 @@ export function AuthProvider({ children }) {
   const [profileStatus, setProfileStatus] = useState("idle"); // idle | loading | success | error
   const profileRequestId = useRef(0);
 
+  // Cache-busting token for the profile image URL. Set to the upload
+  // response's lastUploadedTime the moment a photo upload succeeds, so
+  // every <img> pointed at the profile image URL reloads immediately
+  // instead of showing a browser-cached copy at the same URL. Persisted to
+  // localStorage (not just in-memory state) — the backend's imageUri is
+  // typically a stable per-user URL, so without this the cache-busting
+  // query param would vanish on every refresh and the browser could keep
+  // serving whatever copy of that URL it cached before the most recent
+  // upload. Cleared on logout.
+  const [imageVersion, setImageVersion] = useState(readStoredImageVersion);
+
   // Raw list of the authenticated user's conversation records, as returned
   // by GET /api/v1/auths/conversation — [{ id, userPrompt }, ...]. This is
   // the backend's source of truth for "which conversations belong to this
@@ -160,6 +185,7 @@ export function AuthProvider({ children }) {
     setUser(null);
     setProfile(null);
     setProfileStatus("idle");
+    setImageVersion(null);
     profileRequestId.current += 1; // let any in-flight fetch's response be ignored
     setConversations([]);
     setConversationsStatus("idle");
@@ -167,6 +193,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.removeItem(USER_STORAGE_KEY);
       localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(IMAGE_VERSION_STORAGE_KEY);
     } catch {
       // storage unavailable — clearing in-memory state is still enough
     }
@@ -179,14 +206,47 @@ export function AuthProvider({ children }) {
       const body = await fetchProfileRequest();
       if (profileRequestId.current !== requestId) return; // superseded (logout/refetch mid-flight)
       // Use exactly the fields the backend documents — no invented/fake data.
-      setProfile({ username: body?.username, email: body?.email });
+      setProfile({ username: body?.username, email: body?.email, imageUri: body?.imageUri });
       setProfileStatus("success");
-    } catch {
+    } catch (err) {
       if (profileRequestId.current !== requestId) return;
-      setProfile(null);
+      // A temporary backend outage (network failure, restart, status 0/5xx)
+      // must not wipe an already-loaded profile — only a real "you are not
+      // this user anymore" response (401/403) should clear it. Everything
+      // else just surfaces the error state so the UI can offer a retry
+      // while keeping whatever profile is already on screen.
+      const isAuthFailure = err instanceof ApiError && (err.status === 401 || err.status === 403);
+      if (isAuthFailure) setProfile(null);
       setProfileStatus("error");
     }
   }, []);
+
+  // Uploads/replaces the authenticated user's profile photo via
+  // POST /api/v1/auths/upload/image (see profileApi.js — exact multipart
+  // field name "document", exact response shape { id, image,
+  // lastUploadedTime }), then updates shared state so the new image
+  // appears everywhere without a full-page refresh. This is a deliberate
+  // cache invalidation (a known mutation just happened), not the kind of
+  // redundant polling `loadProfile` otherwise avoids — see the effect
+  // below for the normal "only fetch when unavailable" rule.
+  const uploadImage = useCallback(
+    async (file, options) => {
+      const body = await uploadProfileImageRequest(file, options);
+      const nextVersion = body?.lastUploadedTime || Date.now();
+      setImageVersion(nextVersion);
+      try {
+        localStorage.setItem(IMAGE_VERSION_STORAGE_KEY, String(nextVersion));
+      } catch {
+        // storage unavailable — cache-busting still works for this tab
+        // until the next refresh
+      }
+      // Re-sync the full profile in the background in case the backend's
+      // `imageUri` value itself changed with this upload.
+      loadProfile();
+      return body;
+    },
+    [loadProfile]
+  );
 
   // GET /api/v1/auths/conversation — fetches the authenticated user's
   // conversation ids from the backend, which is the cross-browser source
@@ -204,16 +264,20 @@ export function AuthProvider({ children }) {
       setConversations(list);
       setConversationsStatus("success");
       if (import.meta.env.DEV) {
-        // Visibility while feature-attribution is worked out separately —
-        // ids only, per the endpoint's contract.
-        console.debug(
-          "[AuthContext] GET /api/v1/auths/conversation ->",
-          list.map((c) => c.id)
-        );
+        // Full records (not just ids) so the actual field name for each
+        // conversation's feature (see restoreAssignment.js's header
+        // comment — unconfirmed exact spelling) is visible directly in
+        // the console instead of guessed at.
+        console.debug("[AuthContext] GET /api/v1/auths/conversation ->", list);
       }
-    } catch {
+    } catch (err) {
       if (conversationsRequestId.current !== requestId) return;
-      setConversations([]);
+      // Same reasoning as loadProfile above: a temporary backend outage
+      // must preserve whatever conversation list was already loaded (so
+      // an already-restored chat doesn't silently look unrestorable),
+      // and only a real auth failure clears it.
+      const isAuthFailure = err instanceof ApiError && (err.status === 401 || err.status === 403);
+      if (isAuthFailure) setConversations([]);
       setConversationsStatus("error");
     }
   }, []);
@@ -237,6 +301,20 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // The URL to use for the current user's profile photo <img src>, or null
+  // when no image is known to exist yet (no imageUri from the backend, and
+  // no upload has happened this session) — callers should fall back to the
+  // existing initials avatar in that case rather than requesting an image
+  // that isn't there. `profile?.imageUri` is used purely as an existence
+  // signal here (see resolveProfileImageSrc's header comment) — the actual
+  // <img> URL always points at the dedicated GET /auths/profile/image
+  // resource endpoint, never at the raw imageUri value itself.
+  const profileImageSrc = useMemo(() => {
+    if (!user) return null;
+    if (!profile?.imageUri && !imageVersion) return null;
+    return resolveProfileImageSrc(imageVersion);
+  }, [user, profile?.imageUri, imageVersion]);
+
   const value = useMemo(
     () => ({
       user,
@@ -249,6 +327,8 @@ export function AuthProvider({ children }) {
       profileLoading: profileStatus === "loading",
       profileError: profileStatus === "error",
       refreshProfile: loadProfile,
+      profileImageSrc,
+      uploadProfileImage: uploadImage,
       // Raw [{ id, userPrompt }] from GET /api/v1/auths/conversation.
       // No feature attribution yet — see the comment on the `conversations`
       // state above. Exposed here so it's inspectable (e.g. via React
@@ -276,6 +356,8 @@ export function AuthProvider({ children }) {
       profile,
       profileStatus,
       loadProfile,
+      profileImageSrc,
+      uploadImage,
       conversations,
       conversationsStatus,
       loadConversations,

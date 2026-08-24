@@ -7,4 +7,5 @@ public class ConversationDTO {
 
     private String id;
     private String userPrompt;
+    private String feature_type;
 }

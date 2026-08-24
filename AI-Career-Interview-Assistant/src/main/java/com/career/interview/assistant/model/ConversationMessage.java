@@ -4,8 +4,11 @@ import com.career.interview.assistant.enums.MessageRole;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Data
@@ -23,9 +26,13 @@ public class ConversationMessage {
     @Enumerated(EnumType.STRING)
     private MessageRole role;
 
-    @Column(columnDefinition = "TEXT", nullable = false)
+    @Column(length = 5000, columnDefinition = "TEXT", nullable = false)
     private String content;
 
-    @Column(nullable = false)
+    @CreationTimestamp
+    @Column(nullable = false,updatable = false)
     private Instant createdAt;
+
+    @OneToMany(mappedBy = "conversationMessage",cascade = {CascadeType.PERSIST,CascadeType.MERGE})
+    private List<ChatLike> chatLikes = new ArrayList<>();
 }

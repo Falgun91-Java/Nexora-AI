@@ -20,4 +20,9 @@ public class ResourceNotFoundException extends RuntimeException{
         this.filed=filed;
         this.filedName=filedName;
     }
+
+    public ResourceNotFoundException(String resourceName){
+        super(String.format("%s not found!!",resourceName));
+        this.resourceName=resourceName;
+    }
 }

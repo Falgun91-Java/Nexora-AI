@@ -7,4 +7,5 @@ public class UserProfileDTO {
 
     private String username;
     private String email;
+    private String imageUri;
 }

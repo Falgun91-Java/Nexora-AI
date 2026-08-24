@@ -6,11 +6,15 @@ import { ApiError } from "../api/httpClient";
 import { generateConversationTitle } from "../api/titleApi";
 import { useConversations } from "../context/ConversationContext";
 import { useAuth } from "../context/AuthContext";
-import { fetchConversationMessages, createConversationSummary, updateConversationSummary } from "../api/conversationApi";
+import { fetchConversationMessages, createConversationMessages, fetchConversationSummary, createConversationSummary, updateConversationSummary } from "../api/conversationApi";
 import { computeRestoreAssignments } from "../utils/restoreAssignment";
+import { unwrapStreamedText } from "../utils/streamParser";
+import { EXAMPLE_PROMPTS } from "../utils/examplePrompts";
 import MessageBubble from "../components/chat/MessageBubble";
 import PromptComposer from "../components/chat/PromptComposer";
 import ConversationTitle from "../components/chat/ConversationTitle";
+import SuggestionChips from "../components/chat/SuggestionChips";
+import ScrollToLatestButton from "../components/chat/ScrollToLatestButton";
 import EmptyState from "../components/ui/EmptyState";
 import { useToast } from "../components/ui/Toast";
 
@@ -22,6 +26,7 @@ export default function FeaturePage({ featureKey }) {
     appendMessage,
     updateMessage,
     reconcileConversationId,
+    reconcileMessageIds,
     getConversation,
     restoreConversation,
     hydrateMessages,
@@ -52,8 +57,38 @@ export default function FeaturePage({ featureKey }) {
   // session.
   useEffect(() => {
     if (autoRestoreAttempted.current) return;
+
     if (conversation) {
+      // Already has messages loaded (cached from an earlier visit this
+      // session) — render immediately, no request. Same for a brand-new
+      // local conversation that was never sent (id: null) — there is
+      // nothing on the backend to fetch yet.
+      if (conversation.messages.length > 0 || !conversation.id) {
+        autoRestoreAttempted.current = true;
+        return;
+      }
+      // A local entry exists AND it's already linked to a real backend
+      // conversationId, but it has zero messages — this only happens when
+      // an earlier restore attempt (this session) called restoreConversation
+      // successfully but its follow-up fetchConversationMessages call
+      // failed (dropped connection, cold backend, etc.) before hydrating
+      // any messages. Previously this branch fell through to the early
+      // `return` above and NEVER retried for the rest of the tab's
+      // session — switching away and back to this feature kept showing an
+      // empty chat, and only a full browser refresh (which wipes this
+      // in-memory context entirely) recovered it. Instead, retry the
+      // fetch directly against the id we already have — same existing
+      // history API, no new endpoint, no full reload.
       autoRestoreAttempted.current = true;
+      const { id, key } = conversation;
+      fetchConversationSummary(id)
+        .then((summaryDTO) => {
+          if (summaryDTO) setSummary(featureKey, key, summaryDTO);
+        })
+        .catch(() => {});
+      fetchConversationMessages(id)
+        .then((messages) => hydrateMessages(featureKey, key, messages))
+        .catch(() => {});
       return;
     }
     // "idle" means AuthContext hasn't even started GET /api/v1/auths/conversation
@@ -69,6 +104,21 @@ export default function FeaturePage({ featureKey }) {
     if (!candidate?.id) return;
     const key = restoreConversation(featureKey, candidate.id, candidate.userPrompt);
     if (!key) return;
+    // Hydrate any existing summary too — not just messages — so syncSummary
+    // (below) already knows a summary exists for this conversation the
+    // moment the user sends their next message after a refresh/cross-device
+    // restore. Without this, existingSummary would be undefined here even
+    // though the backend already has a summary row for this conversationId,
+    // and the very next syncSummary call would wrongly hit the create
+    // endpoint (POST) instead of update (PUT) — a duplicate-key 400, since
+    // the backend enforces one summary per conversationId. Best-effort: a
+    // conversation with no summary yet (never reached the threshold) is
+    // expected to 404/fail here, and that's fine — silently ignored.
+    fetchConversationSummary(candidate.id)
+      .then((summaryDTO) => {
+        if (summaryDTO) setSummary(featureKey, key, summaryDTO);
+      })
+      .catch(() => {});
     fetchConversationMessages(candidate.id)
       .then((messages) => {
         hydrateMessages(featureKey, key, messages);
@@ -104,6 +154,7 @@ export default function FeaturePage({ featureKey }) {
     restoreConversation,
     hydrateMessages,
     setTitle,
+    setSummary,
   ]);
 
   useEffect(() => {
@@ -120,11 +171,14 @@ export default function FeaturePage({ featureKey }) {
   // exchange. This is purely internal application state — its result is
   // stored via setSummary but deliberately never rendered anywhere in
   // this UI, per the single-conversation/hidden-summary requirement.
-  // NOTE: ConversationSummaryDTO carries `id` (the summary's own primary
-  // key — required by PUT /conversations/{summaryId}), `conversationId`,
-  // `summary`, and `updatedAt`. These are two different identifiers:
-  // `id` must be used for updates; `conversationId` must be used for the
-  // initial create.
+  //
+  // ConversationSummaryDTO: { id, conversationId, summary, updatedAt }.
+  // `id` is the summary row's own primary key and is what PUT
+  // /conversations/{summaryId} expects; conversationId is a separate
+  // value used only for the initial POST /conversations/{conversationId}.
+  // Do not conflate the two — swapping them is what previously caused
+  // "Duplicate entry" 400s (calling PUT with a conversationId, or
+  // checking the wrong field to decide create-vs-update).
   const syncSummary = async (featureKeyArg, targetKey, conversationId, existingSummary) => {
     if (!conversationId) return;
     try {
@@ -147,17 +201,72 @@ export default function FeaturePage({ featureKey }) {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    // The backend streams these responses in chunks (see api/httpClient's
+    // apiPostJsonStream) as real SSE frames, and every system prompt
+    // returns plain Markdown/prose (never JSON/DTO formatting) — so the
+    // live preview is just the concatenated text so far, rendered as
+    // Markdown by MessageBubble/MarkdownMessage while status is still
+    // "loading". Batched to one state update per animation frame so a
+    // burst of tiny network chunks can never cause more re-renders than
+    // the screen can show.
+    let rafId = null;
+    let latestPreview = "";
+    const flushPreview = () => {
+      rafId = null;
+      updateMessage(featureKey, placeholderId, { content: latestPreview }, targetKey);
+    };
+    const onChunk = (rawBuffer) => {
+      latestPreview = unwrapStreamedText(rawBuffer);
+      if (rafId == null) rafId = requestAnimationFrame(flushPreview);
+    };
+    // Fires the instant the backend's conversationId is known — for a
+    // brand-new conversation that's on the very first SSE event, long
+    // before the stream (and this whole request) finishes. Registering
+    // it this early is what makes every later message in this
+    // conversation carry the real id instead of null.
+    const onConversationId = (id) => reconcileConversationId(featureKey, id, targetKey);
+
     try {
       const apiFn = FEATURE_API[featureKey];
-      const data = await apiFn(conversationId, prompt, { signal: controller.signal });
-      reconcileConversationId(featureKey, data, targetKey);
-      updateMessage(featureKey, placeholderId, { status: "success", data }, targetKey);
-      const resolvedId = data?.id ?? conversationId;
+      const { data, conversationId: resultConversationId } = await apiFn(conversationId, prompt, {
+        signal: controller.signal,
+        onChunk,
+        onConversationId,
+      });
+      if (rafId != null) cancelAnimationFrame(rafId);
+      // No-op if onConversationId above already stored this same id —
+      // this is just a safety net for the (unsupported-stream) fallback
+      // path in apiPostJsonStream, which only reports the id here.
+      reconcileConversationId(featureKey, resultConversationId, targetKey);
+      // `data` here is the final Markdown/prose text (see httpClient's
+      // apiPostJsonStream) — stored on `content` and rendered by
+      // MessageBubble via MarkdownMessage, exactly like the in-progress
+      // preview was, just no longer marked as streaming.
+      updateMessage(featureKey, placeholderId, { status: "success", content: data }, targetKey);
+      const resolvedId = resultConversationId ?? conversationId;
       const existingSummary = getConversation(featureKey, targetKey)?.summary;
       syncSummary(featureKey, targetKey, resolvedId, existingSummary);
+      // The SSE stream never carries a per-message id (only
+      // conversationId), so the message that just finished streaming has
+      // no serverId yet — Like would stay disabled on it forever within
+      // this session. These messages haven't been persisted/fetched yet
+      // this session, so use the create/persist endpoint (not the restore
+      // GET) to get them written to ConversationMessage and back with
+      // real ids in one round trip, then align them onto local state.
+      // Fire-and-forget: this must never block or error the visible response.
+      if (resolvedId) {
+        createConversationMessages(resolvedId)
+          .then((messages) => reconcileMessageIds(featureKey, messages, targetKey))
+          .catch(() => {});
+      }
     } catch (err) {
+      if (rafId != null) cancelAnimationFrame(rafId);
       const message = err instanceof ApiError ? err.message : "Network error. Please check your connection and try again.";
-      updateMessage(featureKey, placeholderId, { status: "error", error: message }, targetKey);
+      // Preserve whatever text had already streamed in (`latestPreview`)
+      // instead of wiping it — a dropped connection mid-stream must not
+      // erase content the user already saw arriving (see MessageBubble's
+      // error branch, which renders this alongside the retry banner).
+      updateMessage(featureKey, placeholderId, { status: "error", error: message, content: latestPreview }, targetKey);
       if (!(err instanceof ApiError) || err.status !== 429) {
         push(message, "error");
       } else {
@@ -255,31 +364,47 @@ export default function FeaturePage({ featureKey }) {
         </p>
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 lg:px-6">
-        <div className="mx-auto max-w-3xl space-y-6">
-          {!conversation || conversation.messages.length === 0 ? (
-            <EmptyState
-              icon={feature.icon}
-              title={feature.label}
-              description={
-                conversation?.restored
-                  ? "This conversation was restored from your account. Send a message to continue where you left off."
-                  : feature.description
-              }
-            />
-          ) : (
-            conversation.messages.map((message) => (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                featureKey={featureKey}
-                isCode={feature.isCode}
-                onRetry={handleRetryOrRegenerate}
-                onRegenerate={handleRetryOrRegenerate}
+      <div className="relative min-h-0 flex-1">
+        <div ref={scrollRef} className="h-full overflow-y-auto px-4 py-6 lg:px-6">
+          <div className="mx-auto max-w-3xl space-y-6">
+            {!conversation || conversation.messages.length === 0 ? (
+              <EmptyState
+                icon={feature.icon}
+                title={feature.label}
+                description={
+                  conversation?.restored
+                    ? "This conversation was restored from your account. Send a message to continue where you left off."
+                    : feature.description
+                }
+                action={
+                  !conversation?.restored && EXAMPLE_PROMPTS[featureKey] ? (
+                    <SuggestionChips
+                      prompts={EXAMPLE_PROMPTS[featureKey]}
+                      onPick={handleSend}
+                      disabled={isGenerating}
+                    />
+                  ) : null
+                }
               />
-            ))
-          )}
+            ) : (
+              conversation.messages.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  featureKey={featureKey}
+                  conversationKey={conversation.key}
+                  isCode={feature.isCode}
+                  onRetry={handleRetryOrRegenerate}
+                  onRegenerate={handleRetryOrRegenerate}
+                />
+              ))
+            )}
+          </div>
         </div>
+        <ScrollToLatestButton
+          containerRef={scrollRef}
+          watch={`${conversation?.key ?? ""}:${conversation?.messages?.length ?? 0}`}
+        />
       </div>
 
       <div className="border-t border-(--color-border) px-4 py-4 lg:px-6">

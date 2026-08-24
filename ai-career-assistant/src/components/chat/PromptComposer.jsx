@@ -143,7 +143,7 @@ export default function PromptComposer({ placeholder, onSubmit, isCode = false, 
         </button>
       )}
 
-      <div className="flex min-h-[36px] flex-1 items-center overflow-hidden">
+      <div className="flex min-h-[36px] min-w-0 flex-1 items-center overflow-hidden">
         {voiceBusy ? (
           <div
             className="voice-status-row flex h-9 w-full items-center gap-2.5 px-2 text-sm text-(--color-text-muted)"
@@ -171,7 +171,7 @@ export default function PromptComposer({ placeholder, onSubmit, isCode = false, 
             placeholder={placeholder}
             rows={isCode ? 6 : 1}
             aria-label="Prompt"
-            className={`min-h-[36px] w-full resize-none bg-transparent px-2 py-1.5 text-sm text-(--color-text) placeholder:text-(--color-text-faint) focus:outline-none ${
+            className={`composer-textarea min-h-[36px] w-full resize-none bg-transparent px-2 py-1.5 text-sm text-(--color-text) placeholder:text-(--color-text-faint) focus:outline-none ${
               isCode ? "font-mono text-[13px] leading-relaxed" : ""
             } ${justInserted ? "voice-transcript-flash" : ""}`}
           />

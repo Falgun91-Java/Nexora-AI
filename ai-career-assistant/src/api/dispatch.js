@@ -4,6 +4,7 @@ import { fetchProjectSuggestions } from "./projectApi";
 import { submitCodingReview } from "./codingReviewApi";
 import { submitApiReview } from "./apiReviewApi";
 import { fetchProfileSummary } from "./linkedinApi";
+import { askAnything } from "./askAnythingApi";
 
 /**
  * Maps a feature key to the function that performs its AI request.
@@ -16,4 +17,5 @@ export const FEATURE_API = {
   codingReview: submitCodingReview,
   apiReview: submitApiReview,
   linkedin: fetchProfileSummary,
+  askAnything: askAnything,
 };

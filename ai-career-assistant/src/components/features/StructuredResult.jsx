@@ -18,11 +18,13 @@ export default function StructuredResult({ featureKey, data, onRegenerate }) {
   const { push } = useToast();
   const config = RESULT_CONFIGS[featureKey] || [];
   const configuredKeys = new Set(config.map((c) => c.key));
-  // `id` is the conversation id every response DTO carries back (see
-  // ConversationContext's reconcileConversationId) — it's transport
-  // metadata, not AI result content, so it's never shown as a fallback
-  // section even though it isn't in RESULT_CONFIGS.
-  const NON_DISPLAY_KEYS = new Set(["id"]);
+  // `id`/`conversationId` are excluded defensively in case a feature's
+  // DTO ever includes one — the real conversation id is transport
+  // metadata read off the SSE stream itself (see api/httpClient's
+  // apiPostJsonStream and ConversationContext's reconcileConversationId),
+  // never part of the AI result content, so it must never be shown as a
+  // fallback section even if it happens to appear on `data`.
+  const NON_DISPLAY_KEYS = new Set(["id", "conversationId"]);
   const extraKeys = Object.keys(data || {}).filter((k) => !configuredKeys.has(k) && !NON_DISPLAY_KEYS.has(k));
 
   const handleCopy = async () => {
